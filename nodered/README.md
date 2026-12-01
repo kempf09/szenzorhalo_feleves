@@ -1,5 +1,79 @@
 # Node-RED dashboard – setup guide
 
+There are two versions of the flow. Use only one of them.
+
+| File | Needs | Dashboard address |
+|---|---|---|
+| **`flows-core.json`** (recommended) | Only built-in Node-RED nodes. **No extra package.** | `http://localhost:1880/szh` |
+| `flows.json` | The `node-red-dashboard` package | `http://localhost:1880/ui` |
+
+---
+
+## Version A: built-in nodes only (`flows-core.json`)
+
+![Core dashboard (test run with a simulated gateway)](dashboard-core.png)
+
+*Test run with simulated gateway data. Sensor S2 is offline in this test.*
+
+The flow uses only these built-in nodes: `mqtt in`, `mqtt out`, `function`, `inject`, `websocket in`, `websocket out`, `http in`, `http response`, `template`, `comment`.
+
+- The `http in` node serves the dashboard page at `/szh`.
+- The page gets live data from Node-RED through a websocket at `/ws/szh`.
+- The page draws the charts itself (SVG), so it does not need the internet.
+
+### Procedure A1: Set the topic prefix
+
+1. Open `flows-core.json` in a text editor.
+2. Replace all `szh/` with `<yourprefix>/`.
+3. Save the file.
+
+**NOTE:** Do not change `/szh` or `/ws/szh`. These are the web addresses of the page, not MQTT topics. The replacement `szh/` → `<yourprefix>/` does not change them.
+
+### Procedure A2: Import and deploy
+
+1. In the Node-RED editor, open the menu (☰) and select **Import**.
+2. Select `flows-core.json`. Select **Import**.
+3. A new tab named **Sensor network (core)** opens.
+4. Double-click an MQTT node. Make sure that the server is `localhost`, port `1883`.
+5. Select **Deploy**.
+6. Make sure that the MQTT nodes show **connected**.
+
+**CAUTION:** IF YOU IMPORTED `flows.json` BEFORE, DELETE ITS TAB FIRST (DOUBLE-CLICK THE TAB → DELETE). TWO FLOWS ON THE SAME TOPICS ALSO PUBLISH THE LIMIT TWICE.
+
+### Procedure A3: Open the dashboard
+
+1. Open `http://localhost:1880/szh` in a browser.
+2. Make sure that the top right of the page shows **Node-RED connected** (green).
+3. If the VM is in bridged mode, you can also open `http://<VM_IP>:1880/szh` from your PC or phone.
+
+The page shows **Node-RED disconnected** (red) when it loses the connection to Node-RED. It connects again by itself.
+
+To test, use the table in Procedure 5 below. The test steps are the same for both versions.
+
+### How version A operates
+
+```
+MQTT in  <prefix>/gw/#        ─┐
+MQTT in  <prefix>/sensor/+/+  ─┤
+MQTT in  <prefix>/cmd/limit   ─┼─► function "State + timeouts" ─► websocket out /ws/szh ─► browser
+inject   tick every 1 s       ─┤                                └► MQTT out <prefix>/cmd/limit (retained)
+websocket in /ws/szh          ─┘   (browser: "hello", "limit")
+
+http in GET /szh ─► template (HTML page) ─► http response
+```
+
+- When a browser connects, it sends `hello`. The function then sends the full state and the chart history of the last 2 minutes.
+- When you set the limit, the browser sends `limit`. The function checks the value (0 to 1000), publishes it, and sends a notification back.
+- To add a third sensor:
+  1. Add `'s3'` to `SENSORS` in the function.
+  2. In the gateway, set `MAX_SENSORS` to 3.
+
+  The page makes the new card by itself.
+
+---
+
+## Version B: node-red-dashboard (`flows.json`)
+
 ![Dashboard (test run with a simulated gateway)](dashboard.png)
 
 *The screenshot is from a test run with simulated gateway data. Sensor S2 is offline in this test.*

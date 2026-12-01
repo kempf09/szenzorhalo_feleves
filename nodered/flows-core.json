@@ -1,0 +1,260 @@
+[
+  {
+    "id": "szhc_flow",
+    "type": "tab",
+    "label": "Sensor network (core)",
+    "disabled": false,
+    "info": "Dashboard with built-in nodes only. Open http://<host>:1880/szh"
+  },
+  {
+    "id": "szhc_broker",
+    "type": "mqtt-broker",
+    "name": "Local Mosquitto",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "15",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "szhc_ws_listener",
+    "type": "websocket-listener",
+    "path": "/ws/szh",
+    "wholemsg": "false"
+  },
+  {
+    "id": "szhc_ws_out",
+    "type": "websocket out",
+    "z": "szhc_flow",
+    "name": "to browsers",
+    "server": "szhc_ws_listener",
+    "client": "",
+    "x": 830,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "szhc_out_limit",
+    "type": "mqtt out",
+    "z": "szhc_flow",
+    "name": "",
+    "topic": "szh/cmd/limit",
+    "qos": "1",
+    "retain": "true",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "szhc_broker",
+    "x": 850,
+    "y": 320,
+    "wires": []
+  },
+  {
+    "id": "szhc_state",
+    "type": "function",
+    "z": "szhc_flow",
+    "name": "State + timeouts",
+    "func": "// Central state for the core-only dashboard (no node-red-dashboard).\n// Inputs:\n//   - MQTT: <prefix>/gw/status, <prefix>/gw/heartbeat, <prefix>/cmd/limit,\n//           <prefix>/sensor/<id>/{value,accel,alarm,status}\n//   - \"tick\" every 1 s (timeouts + state broadcast)\n//   - browser commands from the websocket (msg._session is set):\n//       {\"cmd\":\"hello\"}                 -> reply with full state + chart history\n//       {\"cmd\":\"limit\",\"value\":120}     -> validate, publish to MQTT\n// Outputs: 1 = websocket out (to browsers), 2 = MQTT out (<prefix>/cmd/limit)\n// The topic prefix is not checked here: only the MQTT nodes contain it.\n\nconst SENSORS = ['s1', 's2'];\nconst GW_HB_TIMEOUT = 15000;   // 3 missed heartbeats (5 s each)\nconst STALE_MS = 6000;         // 3 missed value polls (2 s each)\nconst HIST_MS = 120000;        // chart history kept for new browsers (2 min)\nconst LIMIT_MIN = 0, LIMIT_MAX = 1000;\nconst COLORS = { green: '#2e7d32', red: '#c62828', orange: '#ef6c00', grey: '#9e9e9e' };\n\nconst now = Date.now();\nlet st = context.get('st');\nif (!st) {\n    st = { start: now, gw: { status: null, lastHb: 0, hb: null }, setLimit: null, sensors: {} };\n    SENSORS.forEach(id => st.sensors[id] = {\n        status: null, alarm: null, value: null, accel: null, lastValue: 0,\n        hist: { gyro: [], limit: [], acc: [] }\n    });\n}\n\nconst ws = [];        // messages to browsers\nlet mqttOut = null;   // message to MQTT\n\nfunction parseJson(s) { try { return JSON.parse(s); } catch (e) { return null; } }\nfunction fmt(v, d) { return (typeof v === 'number' && isFinite(v)) ? v.toFixed(d) : '–'; }\nfunction fmtUptime(sec) {\n    if (typeof sec !== 'number') return '–';\n    const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;\n    return [h, m, s].map(x => String(x).padStart(2, '0')).join(':');\n}\nfunction prune(arr) { while (arr.length && arr[0][0] < now - HIST_MS) arr.shift(); }\nfunction broadcast(obj) { ws.push({ payload: JSON.stringify(obj) }); }          // no _session -> all\nfunction reply(obj) { ws.push({ payload: JSON.stringify(obj), _session: msg._session }); }\n\n// ---------- state snapshot ----------\nfunction snapshot() {\n    let gwState, gwColor;\n    const hbFresh = st.gw.lastHb && (now - st.gw.lastHb <= GW_HB_TIMEOUT);\n    if (st.gw.status === 'offline')                                { gwState = 'OFFLINE';      gwColor = 'red'; }\n    else if (st.gw.status === 'online' && hbFresh)                 { gwState = 'ONLINE';       gwColor = 'green'; }\n    else if (st.gw.status === 'online' && !st.gw.lastHb &&\n             now - st.start <= GW_HB_TIMEOUT)                      { gwState = 'WAITING';      gwColor = 'grey'; }\n    else if (st.gw.status === 'online')                            { gwState = 'NO HEARTBEAT'; gwColor = 'orange'; }\n    else                                                           { gwState = 'UNKNOWN';      gwColor = 'grey'; }\n    const gwOk = gwState === 'ONLINE';\n    const hb = st.gw.hb || {};\n\n    const sensors = SENSORS.map(id => {\n        const s = st.sensors[id];\n        const conn = s.status ? s.status.conn : null;\n        let comm, commColor;\n        if (!gwOk)                      { comm = 'UNKNOWN (gateway not online)'; commColor = 'grey'; }\n        else if (conn === 'online') {\n            if (now - s.lastValue > STALE_MS) { comm = 'NO DATA'; commColor = 'orange'; }\n            else                              { comm = 'ONLINE';  commColor = 'green'; }\n        }\n        else if (conn === 'connecting') { comm = 'CONNECTING'; commColor = 'orange'; }\n        else if (conn === 'offline')    { comm = 'OFFLINE';    commColor = 'red'; }\n        else                            { comm = 'UNKNOWN';    commColor = 'grey'; }\n        const commOk = comm === 'ONLINE';\n\n        let alarm, alarmColor;\n        if (s.alarm === null) { alarm = '–';      alarmColor = 'grey'; }\n        else if (s.alarm)     { alarm = 'ALARM';  alarmColor = commOk ? 'red' : 'grey'; }\n        else                  { alarm = 'normal'; alarmColor = commOk ? 'green' : 'grey'; }\n        if (!commOk && s.alarm !== null) alarm += ' (last known)';\n\n        const stt = s.status || {};\n        const limOnSensor = (conn === 'online' && typeof stt.limit === 'number') ? stt.limit : null;\n        const a = s.accel;\n        return {\n            id: id, name: 'Sensor ' + id.toUpperCase(),\n            comm: comm, commColor: COLORS[commColor],\n            alarm: alarm, alarmColor: COLORS[alarmColor],\n            value: fmt(s.value, 2),\n            accel: a ? fmt(a.x, 2) + ' / ' + fmt(a.y, 2) + ' / ' + fmt(a.z, 2) : '–',\n            limit: fmt(limOnSensor, 1),\n            limitMismatch: limOnSensor !== null && typeof st.setLimit === 'number' &&\n                           Math.abs(limOnSensor - st.setLimit) > 0.05,\n            rssi: (conn === 'online' && typeof stt.rssi === 'number') ? stt.rssi + ' dBm' : '–',\n            sensorOk: conn === 'online' ? (stt.sensorOk ? 'OK' : 'FAULT') : '–',\n            reconnects: typeof stt.reconnects === 'number' ? stt.reconnects : '–',\n            lastSeen: s.lastValue ? Math.round((now - s.lastValue) / 1000) + ' s ago' : '–'\n        };\n    });\n\n    return {\n        gw: {\n            state: gwState, color: COLORS[gwColor],\n            lastHb: st.gw.lastHb ? Math.round((now - st.gw.lastHb) / 1000) + ' s ago' : '–',\n            wifiRssi: typeof hb.wifiRssi === 'number' ? hb.wifiRssi + ' dBm' : '–',\n            uptime: fmtUptime(hb.uptime),\n            online: typeof hb.online === 'number' ? hb.online : '–',\n            sensors: typeof hb.sensors === 'number' ? hb.sensors : SENSORS.length,\n            setLimit: fmt(st.setLimit, 1)\n        },\n        sensors: sensors,\n        limitRange: [LIMIT_MIN, LIMIT_MAX]\n    };\n}\n\n// ---------- 1. Browser commands ----------\nif (msg._session) {\n    const cmd = (typeof msg.payload === 'string') ? parseJson(msg.payload) : msg.payload;\n    if (!cmd) return null;\n    if (cmd.cmd === 'hello') {\n        const hist = {};\n        SENSORS.forEach(id => { const h = st.sensors[id].hist; prune(h.gyro); prune(h.limit); prune(h.acc); hist[id] = h; });\n        reply({ type: 'init', state: snapshot(), hist: hist, histMs: HIST_MS });\n    } else if (cmd.cmd === 'limit') {\n        const v = Number(cmd.value);\n        if (String(cmd.value).trim() === '' || !Number.isFinite(v) || v < LIMIT_MIN || v > LIMIT_MAX) {\n            reply({ type: 'toast', ok: false, text: 'Invalid limit. Use ' + LIMIT_MIN + ' to ' + LIMIT_MAX + ' deg/s.' });\n        } else {\n            mqttOut = { payload: v.toFixed(1) };   // retained, QoS 1 (set in the MQTT out node)\n            reply({ type: 'toast', ok: true, text: 'Limit set to ' + v.toFixed(1) + ' deg/s for all sensors.' });\n        }\n    }\n    context.set('st', st);\n    return [ws.length ? ws : null, mqttOut];\n}\n\n// ---------- 2. MQTT messages ----------\nif (msg.topic !== 'tick') {\n    const parts = String(msg.topic).split('/');   // [prefix, ...]\n    const p = String(msg.payload).trim();\n\n    if (parts[1] === 'gw' && parts[2] === 'status') {\n        st.gw.status = p;\n    } else if (parts[1] === 'gw' && parts[2] === 'heartbeat') {\n        st.gw.hb = parseJson(p);\n        st.gw.lastHb = now;\n    } else if (parts[1] === 'cmd' && parts[2] === 'limit') {\n        const v = parseFloat(p);\n        st.setLimit = isNaN(v) ? null : v;\n    } else if (parts[1] === 'sensor') {\n        const id = parts[2];\n        if (SENSORS.indexOf(id) < 0) return null;   // unknown sensor id\n        const s = st.sensors[id];\n        const kind = parts[3];\n\n        if (kind === 'value') {\n            const v = parseFloat(p);\n            if (isNaN(v)) return null;\n            s.value = v;\n            s.lastValue = now;\n            const lim = (s.status && typeof s.status.limit === 'number') ? s.status.limit : st.setLimit;\n            s.hist.gyro.push([now, v]); prune(s.hist.gyro);\n            if (typeof lim === 'number') { s.hist.limit.push([now, lim]); prune(s.hist.limit); }\n            broadcast({ type: 'point', id: id, t: now, gyro: v, limit: (typeof lim === 'number') ? lim : null });\n        } else if (kind === 'accel') {\n            const a = parseJson(p);\n            if (!a) return null;\n            s.accel = a;\n            s.hist.acc.push([now, a.x, a.y, a.z]); prune(s.hist.acc);\n            broadcast({ type: 'accel', id: id, t: now, x: a.x, y: a.y, z: a.z });\n        } else if (kind === 'status') {\n            const j = parseJson(p);\n            if (j) s.status = j;\n        } else if (kind === 'alarm') {\n            s.alarm = (p === '1');\n        }\n    }\n}\ncontext.set('st', st);\n\n// State goes out on every tick and right away on status / alarm changes.\nconst t = String(msg.topic);\nif (t === 'tick' || /\\/(status|alarm|limit)$/.test(t)) {\n    broadcast({ type: 'state', state: snapshot() });\n}\nreturn [ws.length ? ws : null, null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 560,
+    "y": 280,
+    "wires": [
+      [
+        "szhc_ws_out"
+      ],
+      [
+        "szhc_out_limit"
+      ]
+    ],
+    "outputLabels": [
+      "to browsers",
+      "limit to MQTT"
+    ]
+  },
+  {
+    "id": "szhc_in_gw",
+    "type": "mqtt in",
+    "z": "szhc_flow",
+    "name": "",
+    "topic": "szh/gw/#",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "szhc_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 190,
+    "y": 180,
+    "wires": [
+      [
+        "szhc_state"
+      ]
+    ]
+  },
+  {
+    "id": "szhc_in_sensor",
+    "type": "mqtt in",
+    "z": "szhc_flow",
+    "name": "",
+    "topic": "szh/sensor/+/+",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "szhc_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 190,
+    "y": 230,
+    "wires": [
+      [
+        "szhc_state"
+      ]
+    ]
+  },
+  {
+    "id": "szhc_in_limit",
+    "type": "mqtt in",
+    "z": "szhc_flow",
+    "name": "",
+    "topic": "szh/cmd/limit",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "szhc_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 190,
+    "y": 280,
+    "wires": [
+      [
+        "szhc_state"
+      ]
+    ]
+  },
+  {
+    "id": "szhc_tick",
+    "type": "inject",
+    "z": "szhc_flow",
+    "name": "tick every 1 s",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "1",
+    "topic": "tick",
+    "x": 200,
+    "y": 330,
+    "wires": [
+      [
+        "szhc_state"
+      ]
+    ]
+  },
+  {
+    "id": "szhc_ws_in",
+    "type": "websocket in",
+    "z": "szhc_flow",
+    "name": "from browsers",
+    "server": "szhc_ws_listener",
+    "client": "",
+    "x": 190,
+    "y": 380,
+    "wires": [
+      [
+        "szhc_state"
+      ]
+    ]
+  },
+  {
+    "id": "szhc_http_resp",
+    "type": "http response",
+    "z": "szhc_flow",
+    "name": "",
+    "statusCode": "200",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "x": 600,
+    "y": 460,
+    "wires": []
+  },
+  {
+    "id": "szhc_page",
+    "type": "template",
+    "z": "szhc_flow",
+    "name": "Dashboard page (HTML + JS)",
+    "field": "payload",
+    "fieldType": "msg",
+    "format": "html",
+    "syntax": "plain",
+    "template": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sensor network</title>\n<style>\n  :root {\n    --bg: #f3f4f6; --card: #ffffff; --text: #1f2937; --muted: #6b7280; --line: #e5e7eb;\n    --head: #0f4c81; --green: #2e7d32; --orange: #ef6c00; --red: #c62828; --grey: #9e9e9e;\n    --s1: #1f77b4; --s2: #d62728; --s3: #2ca02c;\n  }\n  @media (prefers-color-scheme: dark) {\n    :root { --bg: #111827; --card: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --line: #374151; --head: #0b3a63; }\n  }\n  * { box-sizing: border-box; }\n  body { margin: 0; font-family: system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif;\n         background: var(--bg); color: var(--text); }\n  header { background: var(--head); color: #fff; padding: 12px 16px; display: flex;\n           justify-content: space-between; align-items: center; gap: 12px; }\n  header h1 { font-size: 20px; margin: 0; font-weight: 600; }\n  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));\n          gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto; align-items: start; }\n  .card { background: var(--card); border-radius: 10px; padding: 16px;\n          box-shadow: 0 1px 3px rgba(0,0,0,.15); min-width: 0; }\n  .card h2 { margin: 0 0 10px; font-size: 18px; color: var(--head); }\n  @media (prefers-color-scheme: dark) { .card h2 { color: #7cb7ea; } }\n  .row { margin: 5px 0; line-height: 1.5; }\n  .dot { display: inline-block; width: 13px; height: 13px; border-radius: 50%;\n         vertical-align: -1px; margin-right: 6px; }\n  .badge { display: inline-block; padding: 1px 10px; border-radius: 10px; color: #fff; font-weight: 600; }\n  .muted { color: var(--muted); font-size: 13px; }\n  .warn { color: var(--orange); font-weight: 600; }\n  .chart-title { margin: 14px 0 2px; font-size: 14px; font-weight: 600; }\n  svg.chart { width: 100%; height: 170px; display: block; }\n  svg.chart text { fill: var(--muted); font-size: 11px; }\n  svg.chart .grid-line { stroke: var(--line); stroke-width: 1; }\n  form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }\n  input[type=number] { flex: 1 1 140px; padding: 8px 10px; font-size: 15px; border-radius: 6px;\n                       border: 1px solid var(--line); background: var(--bg); color: var(--text); }\n  button { padding: 8px 14px; font-size: 15px; border: 0; border-radius: 6px; background: var(--head);\n           color: #fff; cursor: pointer; }\n  button:disabled { opacity: .5; cursor: default; }\n  #toast { position: fixed; right: 16px; top: 64px; max-width: calc(100% - 32px); padding: 10px 14px;\n           border-radius: 8px; color: #fff; display: none; box-shadow: 0 2px 8px rgba(0,0,0,.25); }\n  .stale .row, .stale svg { opacity: .45; }\n</style>\n</head>\n<body>\n<header>\n  <h1>Sensor network</h1>\n  <span id=\"conn\" class=\"badge\" style=\"background: var(--grey)\">connecting…</span>\n</header>\n\n<div class=\"grid\" id=\"grid\">\n  <div class=\"card\" id=\"gw-card\">\n    <h2>Gateway</h2>\n    <div id=\"gw-body\"><div class=\"row muted\">Waiting for data…</div></div>\n  </div>\n  <div class=\"card\">\n    <h2>Alarm limit (all sensors)</h2>\n    <div class=\"row\">Current shared limit: <b id=\"cur-limit\">–</b> deg/s</div>\n    <form id=\"limit-form\">\n      <input id=\"limit-input\" type=\"number\" step=\"any\" min=\"0\" max=\"1000\" placeholder=\"deg/s (0–1000)\" required>\n      <button id=\"limit-btn\" type=\"submit\">Set for all sensors</button>\n    </form>\n    <div class=\"row muted\">The gateway writes this limit to every connected sensor.</div>\n  </div>\n</div>\n\n<div id=\"toast\"></div>\n\n<script>\n(function () {\n  \"use strict\";\n  let HIST_MS = 120000;\n  const hist = {};          // id -> {gyro:[[t,v]], limit:[[t,v]], acc:[[t,x,y,z]]}\n  const cards = {};         // id -> {root, body, gyroSvg, accSvg}\n  let lastState = null;\n  let ws = null;\n  let wsOk = false;\n\n  // ---------- helpers ----------\n  function esc(v) {\n    return String(v).replace(/[&<>\"']/g, c => ({ \"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\", '\"': \"&quot;\", \"'\": \"&#39;\" }[c]));\n  }\n  function badge(text, color) {\n    return '<span class=\"badge\" style=\"background:' + esc(color) + '\">' + esc(text) + '</span>';\n  }\n  function dot(color) { return '<span class=\"dot\" style=\"background:' + esc(color) + '\"></span>'; }\n  function toast(text, ok) {\n    const el = document.getElementById(\"toast\");\n    el.textContent = text;\n    el.style.background = ok ? \"var(--green)\" : \"var(--red)\";\n    el.style.display = \"block\";\n    clearTimeout(toast.t);\n    toast.t = setTimeout(() => { el.style.display = \"none\"; }, 3000);\n  }\n  function prune(arr) {\n    const t0 = Date.now() - HIST_MS;\n    while (arr.length && arr[0][0] < t0) arr.shift();\n  }\n  function ensureHist(id) {\n    if (!hist[id]) hist[id] = { gyro: [], limit: [], acc: [] };\n    return hist[id];\n  }\n\n  // ---------- SVG line chart ----------\n  // series: [{name, color, pts:[[t,v]], dashed}]\n  function drawChart(svg, series, opt) {\n    const W = Math.max(svg.clientWidth || 340, 200), H = 170;\n    const L = 40, R = 10, T = 22, B = 20;\n    const now = Date.now(), t0 = now - HIST_MS;\n    svg.setAttribute(\"viewBox\", \"0 0 \" + W + \" \" + H);\n\n    const vals = [];\n    series.forEach(s => s.pts.forEach(p => { if (p[0] >= t0 && isFinite(p[1])) vals.push(p[1]); }));\n\n    let html = \"\";\n    // legend\n    let lx = L;\n    series.forEach(s => {\n      html += '<rect x=\"' + lx + '\" y=\"5\" width=\"10\" height=\"10\" rx=\"2\" style=\"fill:' + s.color + '\"></rect>' +\n              '<text x=\"' + (lx + 14) + '\" y=\"14\">' + esc(s.name) + '</text>';\n      lx += 22 + s.name.length * 7;\n    });\n\n    if (!vals.length) {\n      html += '<text x=\"' + (W / 2) + '\" y=\"' + (H / 2) + '\" text-anchor=\"middle\">waiting for data</text>';\n      svg.innerHTML = html;\n      return;\n    }\n\n    let ymin = (opt.ymin != null) ? opt.ymin : Math.min.apply(null, vals);\n    let ymax = Math.max.apply(null, vals);\n    let span = ymax - ymin || 1;\n    ymax += span * 0.1;\n    if (opt.ymin == null) ymin -= span * 0.1;\n    span = ymax - ymin;\n\n    const x = t => L + (t - t0) / HIST_MS * (W - L - R);\n    const y = v => T + (1 - (v - ymin) / span) * (H - T - B);\n\n    // grid + y labels\n    for (let i = 0; i <= 4; i++) {\n      const v = ymin + span * i / 4, yy = y(v).toFixed(1);\n      html += '<line class=\"grid-line\" x1=\"' + L + '\" x2=\"' + (W - R) + '\" y1=\"' + yy + '\" y2=\"' + yy + '\"></line>' +\n              '<text x=\"' + (L - 4) + '\" y=\"' + (+yy + 4) + '\" text-anchor=\"end\">' + v.toFixed(Math.abs(span) < 5 ? 1 : 0) + '</text>';\n    }\n    // x labels\n    const xl = [[t0, \"-\" + Math.round(HIST_MS / 60000) + \" min\"], [t0 + HIST_MS / 2, \"-\" + (HIST_MS / 120000) + \" min\"], [now, \"now\"]];\n    xl.forEach((p, i) => {\n      html += '<text x=\"' + x(p[0]).toFixed(1) + '\" y=\"' + (H - 4) + '\" text-anchor=\"' + (i === 0 ? \"start\" : i === 2 ? \"end\" : \"middle\") + '\">' + p[1] + '</text>';\n    });\n    // lines\n    series.forEach(s => {\n      const pts = s.pts.filter(p => p[0] >= t0 && isFinite(p[1]))\n                       .map(p => x(p[0]).toFixed(1) + \",\" + y(p[1]).toFixed(1)).join(\" \");\n      if (pts) {\n        html += '<polyline fill=\"none\" style=\"stroke:' + s.color + '\" stroke-width=\"2\"' +\n                (s.dashed ? ' stroke-dasharray=\"6 4\"' : '') + ' points=\"' + pts + '\"></polyline>';\n      }\n    });\n    svg.innerHTML = html;\n  }\n\n  // ---------- rendering ----------\n  function ensureCard(s) {\n    if (cards[s.id]) return cards[s.id];\n    const root = document.createElement(\"div\");\n    root.className = \"card\";\n    root.innerHTML =\n      '<h2>' + esc(s.name) + '</h2>' +\n      '<div class=\"body\"></div>' +\n      '<div class=\"chart-title\">Gyro (deg/s) and limit</div><svg class=\"chart gyro\"></svg>' +\n      '<div class=\"chart-title\">Acceleration (m/s²)</div><svg class=\"chart acc\"></svg>';\n    document.getElementById(\"grid\").appendChild(root);\n    cards[s.id] = { root: root, body: root.querySelector(\".body\"),\n                    gyroSvg: root.querySelector(\"svg.gyro\"), accSvg: root.querySelector(\"svg.acc\") };\n    ensureHist(s.id);\n    return cards[s.id];\n  }\n\n  function renderState(st) {\n    lastState = st;\n    const g = st.gw;\n    document.getElementById(\"gw-body\").innerHTML =\n      '<div class=\"row\">' + dot(g.color) + '<b>Gateway communication:</b> ' + badge(g.state, g.color) + '</div>' +\n      '<div class=\"row\">Last heartbeat: <b>' + esc(g.lastHb) + '</b></div>' +\n      '<div class=\"row\">Wi-Fi RSSI: <b>' + esc(g.wifiRssi) + '</b> · Uptime: <b>' + esc(g.uptime) + '</b></div>' +\n      '<div class=\"row\">Sensors online: <b>' + esc(g.online) + ' / ' + esc(g.sensors) + '</b></div>';\n    document.getElementById(\"cur-limit\").textContent = g.setLimit;\n\n    st.sensors.forEach(s => {\n      const c = ensureCard(s);\n      c.body.innerHTML =\n        '<div class=\"row\">' + dot(s.commColor) + '<b>Communication:</b> ' + badge(s.comm, s.commColor) + '</div>' +\n        '<div class=\"row\">' + dot(s.alarmColor) + '<b>Alarm:</b> ' + badge(s.alarm, s.alarmColor) + '</div>' +\n        '<div class=\"row\">Gyro: <b>' + esc(s.value) + ' deg/s</b> · last value ' + esc(s.lastSeen) + '</div>' +\n        '<div class=\"row\">Accel x / y / z: <b>' + esc(s.accel) + '</b> m/s²</div>' +\n        '<div class=\"row\">Limit on sensor: <b>' + esc(s.limit) + ' deg/s</b>' +\n          (s.limitMismatch ? ' <span class=\"warn\">(not yet applied)</span>' : '') + '</div>' +\n        '<div class=\"row muted\">BLE RSSI ' + esc(s.rssi) + ' · MPU6050 ' + esc(s.sensorOk) +\n          ' · reconnects ' + esc(s.reconnects) + '</div>';\n    });\n  }\n\n  function redrawCharts() {\n    Object.keys(cards).forEach(id => {\n      const h = ensureHist(id), c = cards[id];\n      prune(h.gyro); prune(h.limit); prune(h.acc);\n      drawChart(c.gyroSvg, [\n        { name: \"gyro\", color: \"var(--s1)\", pts: h.gyro },\n        { name: \"limit\", color: \"var(--red)\", pts: h.limit, dashed: true }\n      ], { ymin: 0 });\n      drawChart(c.accSvg, [\n        { name: \"x\", color: \"var(--s1)\", pts: h.acc.map(p => [p[0], p[1]]) },\n        { name: \"y\", color: \"var(--orange)\", pts: h.acc.map(p => [p[0], p[2]]) },\n        { name: \"z\", color: \"var(--s3)\", pts: h.acc.map(p => [p[0], p[3]]) }\n      ], {});\n    });\n  }\n\n  function setConn(ok) {\n    wsOk = ok;\n    const el = document.getElementById(\"conn\");\n    el.textContent = ok ? \"Node-RED connected\" : \"Node-RED disconnected\";\n    el.style.background = ok ? \"var(--green)\" : \"var(--red)\";\n    document.getElementById(\"limit-btn\").disabled = !ok;\n    document.querySelectorAll(\".card\").forEach(c => c.classList.toggle(\"stale\", !ok));\n  }\n\n  // ---------- websocket ----------\n  function connect() {\n    const url = (location.protocol === \"https:\" ? \"wss://\" : \"ws://\") + location.host + \"/ws/szh\";\n    ws = new WebSocket(url);\n    ws.onopen = () => { setConn(true); ws.send(JSON.stringify({ cmd: \"hello\" })); };\n    ws.onclose = () => { setConn(false); setTimeout(connect, 2000); };\n    ws.onerror = () => { try { ws.close(); } catch (e) {} };\n    ws.onmessage = ev => {\n      let m;\n      try { m = JSON.parse(ev.data); } catch (e) { return; }\n      if (m.type === \"init\") {\n        if (m.histMs) HIST_MS = m.histMs;\n        Object.keys(m.hist || {}).forEach(id => { hist[id] = m.hist[id]; });\n        renderState(m.state);\n        redrawCharts();\n      } else if (m.type === \"state\") {\n        renderState(m.state);\n      } else if (m.type === \"point\") {\n        const h = ensureHist(m.id);\n        h.gyro.push([m.t, m.gyro]);\n        if (m.limit != null) h.limit.push([m.t, m.limit]);\n      } else if (m.type === \"accel\") {\n        ensureHist(m.id).acc.push([m.t, m.x, m.y, m.z]);\n      } else if (m.type === \"toast\") {\n        toast(m.text, m.ok);\n        if (m.ok) document.getElementById(\"limit-input\").value = \"\";\n      }\n    };\n  }\n\n  document.getElementById(\"limit-form\").addEventListener(\"submit\", ev => {\n    ev.preventDefault();\n    if (!wsOk) return;\n    ws.send(JSON.stringify({ cmd: \"limit\", value: document.getElementById(\"limit-input\").value }));\n  });\n\n  setInterval(redrawCharts, 1000);\n  window.addEventListener(\"resize\", redrawCharts);\n  connect();\n})();\n</script>\n</body>\n</html>\n",
+    "output": "str",
+    "x": 400,
+    "y": 460,
+    "wires": [
+      [
+        "szhc_http_resp"
+      ]
+    ]
+  },
+  {
+    "id": "szhc_http_in",
+    "type": "http in",
+    "z": "szhc_flow",
+    "name": "",
+    "url": "/szh",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 180,
+    "y": 460,
+    "wires": [
+      [
+        "szhc_page"
+      ]
+    ]
+  },
+  {
+    "id": "szhc_comment",
+    "type": "comment",
+    "z": "szhc_flow",
+    "name": "Open http://localhost:1880/szh  ·  topic prefix: szh (change it in the 4 MQTT nodes)",
+    "info": "Built-in nodes only: mqtt, function, inject, websocket, http in/response, template.\nThe page draws the charts itself (SVG), so it needs no internet.",
+    "x": 330,
+    "y": 120,
+    "wires": []
+  }
+]
