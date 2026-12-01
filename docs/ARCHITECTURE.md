@@ -180,6 +180,17 @@ broker is shared). `<id>` = `s1`, `s2`, ...
 | `szh/sensor/<id>/status` | GW → NR | 0 / **retained** | `{"conn":"online","rssi":-67,"limit":100.0,"reconnects":1,"sensorOk":true,"sensorUptime":812,"errCount":0}` | On change and every 10 s. Offline: `{"conn":"offline","reconnects":1}`. `conn` ∈ `online`/`offline`/`connecting` |
 | `szh/cmd/limit` | NR → GW | 1 / **retained** | `120.0` | Shared limit for all sensors (deg/s) |
 
+**Virtual accelerometer sensor** (`VIRTUAL_ACCEL_SENSOR 1` in `gateway/config.h`,
+the default). One physical board appears as two sensors:
+
+- `s1` carries the gyro: `value`, `alarm`, `status`.
+- `s2` carries the accelerometer of the same board: `accel` and `status`. Its
+  status has `"virtual":true,"source":"s1"` and follows the connection of s1.
+  `s2` has no alarm, because the shared limit is in deg/s.
+
+With `VIRTUAL_ACCEL_SENSOR 0`, every physical sensor publishes its own `accel`
+under its own id. Then set `MAX_SENSORS` to the number of boards.
+
 PubSubClient can only **publish** at QoS 0 (it subscribes at QoS 1, and the
 LWT is QoS 1). On the lab LAN that is fine, and retained messages still give
 Node-RED the latest state after a reconnect. The gateway also republishes every

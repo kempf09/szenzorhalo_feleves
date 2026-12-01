@@ -15,8 +15,17 @@
 // ---------- Sensors ----------
 // Sensors advertise as "SZH-S<n>"; n = 1..MAX_SENSORS maps to MQTT id "s<n>".
 // The ESP32 BLE stack allows at most 3 simultaneous connections by default.
-#define MAX_SENSORS   2
+#define MAX_SENSORS   1
 #define NAME_PREFIX   "SZH-S"
+
+// ---------- Virtual accelerometer sensor ----------
+// 1 = publish the accelerometer of physical sensor 1 as a separate sensor
+//     "s<VIRTUAL_ACCEL_ID>" (topics .../sensor/s2/accel and .../sensor/s2/status).
+//     Sensor s1 then carries the gyro only. One board -> two dashboard sensors.
+// 0 = every physical sensor publishes its own accel under its own id.
+// VIRTUAL_ACCEL_ID must not be used by a physical sensor (> MAX_SENSORS).
+#define VIRTUAL_ACCEL_SENSOR 1
+#define VIRTUAL_ACCEL_ID     2
 
 // ---------- BLE UUIDs (must match sensor/config.h) ----------
 #define SERVICE_UUID     "9563fa27-a607-41b8-9479-1e1d11edebaa"

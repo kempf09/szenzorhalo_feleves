@@ -20,6 +20,10 @@
 
 #include "config.h"
 
+#if VIRTUAL_ACCEL_SENSOR && VIRTUAL_ACCEL_ID <= MAX_SENSORS
+#error "VIRTUAL_ACCEL_ID collides with a physical sensor id: make it > MAX_SENSORS"
+#endif
+
 // ---------- Types ----------
 enum SlotState { S_SEARCHING, S_ONLINE };
 
@@ -109,6 +113,13 @@ int onlineCount() {
   return n;
 }
 
+// The virtual accelerometer sensor exists only through physical sensor 1.
+bool isVirtualSource(const Slot &s) { return VIRTUAL_ACCEL_SENSOR && s.id == 1; }
+
+String virtualTopic(const char *suffix) {
+  return String(TOPIC_PREFIX) + "/sensor/s" + VIRTUAL_ACCEL_ID + "/" + suffix;
+}
+
 // ---------- MQTT publishing ----------
 void publishSensorStatus(Slot &s, const char *conn) {
   char buf[200];
@@ -126,6 +137,21 @@ void publishSensorStatus(Slot &s, const char *conn) {
   }
   publish(sensorTopic(s, "status"), buf, true);
   s.lastStatusPub = millis();
+
+  // The virtual accel sensor has the same connection as its physical source.
+  if (isVirtualSource(s)) {
+    if (strcmp(conn, "online") == 0) {
+      snprintf(buf, sizeof(buf),
+               "{\"conn\":\"online\",\"virtual\":true,\"source\":\"s1\",\"rssi\":%d,"
+               "\"reconnects\":%lu,\"sensorOk\":%s}",
+               s.rssi, (unsigned long)s.reconnects, s.sensorOk ? "true" : "false");
+    } else {
+      snprintf(buf, sizeof(buf),
+               "{\"conn\":\"%s\",\"virtual\":true,\"source\":\"s1\",\"reconnects\":%lu}",
+               conn, (unsigned long)s.reconnects);
+    }
+    publish(virtualTopic("status"), buf, true);
+  }
 }
 
 // accel characteristic: "x;y;z" (m/s^2) -> {"x":..,"y":..,"z":..}
@@ -135,7 +161,9 @@ void publishAccel(Slot &s) {
   if (sscanf(raw.c_str(), "%f;%f;%f", &x, &y, &z) != 3) return;
   char buf[80];
   snprintf(buf, sizeof(buf), "{\"x\":%.2f,\"y\":%.2f,\"z\":%.2f}", x, y, z);
-  publish(sensorTopic(s, "accel"), buf, false);
+  // With the virtual sensor on, sensor 1's accel goes out as sensor s2.
+  publish(isVirtualSource(s) ? virtualTopic("accel") : sensorTopic(s, "accel"),
+          buf, false);
 }
 
 void publishAlarm(Slot &s) {
@@ -147,7 +175,8 @@ void publishHeartbeat() {
   snprintf(buf, sizeof(buf),
            "{\"uptime\":%lu,\"wifiRssi\":%d,\"sensors\":%d,\"online\":%d,"
            "\"limit\":%.1f}",
-           millis() / 1000, WiFi.RSSI(), MAX_SENSORS, onlineCount(),
+           millis() / 1000, WiFi.RSSI(), MAX_SENSORS + (VIRTUAL_ACCEL_SENSOR ? 1 : 0),
+           onlineCount() + ((VIRTUAL_ACCEL_SENSOR && slots[0].state == S_ONLINE) ? 1 : 0),
            limitValue);
   publish(topic("gw/heartbeat"), buf, false);
 }
@@ -188,6 +217,10 @@ void mqttConnect() {
         publishSensorStatus(s, "offline");
       }
     }
+#if VIRTUAL_ACCEL_SENSOR
+    // The accel sensor has no alarm: clear an old retained alarm on its topic.
+    publish(virtualTopic("alarm"), "", true);
+#endif
     publishHeartbeat();
     lastHeartbeat = millis();
   } else {

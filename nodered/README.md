@@ -85,7 +85,8 @@ http in GET /szh ─► template (HTML page) ─► http response
 | **Gateway** | Communication state of the gateway, last heartbeat, Wi-Fi RSSI, uptime, number of sensors online, the shared limit |
 | **Alarm limit** | One form. It sets the limit for **all** sensors. |
 | **Sensor S1 / S2** | Communication state, alarm state, gyro value, accelerometer x/y/z, limit on the sensor, BLE RSSI, MPU6050 state, reconnect count |
-| **Charts** | **Sensor S1:** gyro chart with the limit line. **Sensor S2:** accelerometer chart (x, y, z). The alarm of both sensors uses the gyro value. |
+| **Sensor S1 (gyro)** | Gyro value, alarm, limit on the sensor, gyro chart with the limit line |
+| **Sensor S2 (accelerometer)** | Accelerometer x/y/z and chart. With the gateway setting `VIRTUAL_ACCEL_SENSOR 1`, S2 is the accelerometer of the S1 board ("Virtual sensor" on the card). S2 has no alarm: the shared limit is in deg/s. |
 
 ### Status colours
 
