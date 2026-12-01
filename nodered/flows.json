@@ -1,0 +1,574 @@
+[
+  {
+    "id": "szh_flow",
+    "type": "tab",
+    "label": "Sensor network",
+    "disabled": false,
+    "info": "BLE sensor network dashboard. See nodered/README.md."
+  },
+  {
+    "id": "szh_broker",
+    "type": "mqtt-broker",
+    "name": "Local Mosquitto",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "15",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "szh_ui_tab",
+    "type": "ui_tab",
+    "name": "Sensor network",
+    "icon": "dashboard",
+    "order": 1,
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "szh_g_gw",
+    "type": "ui_group",
+    "name": "Gateway",
+    "tab": "szh_ui_tab",
+    "order": 1,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "szh_g_limit",
+    "type": "ui_group",
+    "name": "Alarm limit (all sensors)",
+    "tab": "szh_ui_tab",
+    "order": 2,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "szh_g_s1",
+    "type": "ui_group",
+    "name": "Sensor S1",
+    "tab": "szh_ui_tab",
+    "order": 3,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "szh_g_s2",
+    "type": "ui_group",
+    "name": "Sensor S2",
+    "tab": "szh_ui_tab",
+    "order": 4,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "szh_gw_card",
+    "type": "ui_template",
+    "z": "szh_flow",
+    "group": "szh_g_gw",
+    "name": "Gateway card",
+    "order": 1,
+    "width": "6",
+    "height": "4",
+    "format": "<style>\n.szh { font-size: 15px; line-height: 1.75; width: 100%; }\n.szh-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%;\n           vertical-align: middle; margin-right: 6px; }\n.szh-badge { display: inline-block; padding: 1px 10px; border-radius: 10px;\n             color: #fff; font-weight: bold; }\n.szh-muted { opacity: 0.7; }\n.szh-warn { color: #ef6c00; font-weight: bold; }\n</style>\n<div class=\"szh\">\n  <div><span class=\"szh-dot\" ng-style=\"{'background-color': msg.payload.color}\"></span>\n       <b>Gateway communication:</b>\n       <span class=\"szh-badge\" ng-style=\"{'background-color': msg.payload.color}\">{{msg.payload.state || 'UNKNOWN'}}</span></div>\n  <div>Last heartbeat: <b>{{msg.payload.lastHb}}</b></div>\n  <div>Wi-Fi RSSI: <b>{{msg.payload.wifiRssi}}</b> &nbsp;·&nbsp; Uptime: <b>{{msg.payload.uptime}}</b></div>\n  <div>Sensors online: <b>{{msg.payload.online}} / {{msg.payload.sensors}}</b></div>\n  <div>Shared alarm limit: <b>{{msg.payload.setLimit}} deg/s</b></div>\n</div>",
+    "storeOutMessages": true,
+    "fwdInMessages": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 820,
+    "y": 100,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "szh_card_s1",
+    "type": "ui_template",
+    "z": "szh_flow",
+    "group": "szh_g_s1",
+    "name": "Card S1",
+    "order": 1,
+    "width": "6",
+    "height": "5",
+    "format": "<style>\n.szh { font-size: 15px; line-height: 1.75; width: 100%; }\n.szh-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%;\n           vertical-align: middle; margin-right: 6px; }\n.szh-badge { display: inline-block; padding: 1px 10px; border-radius: 10px;\n             color: #fff; font-weight: bold; }\n.szh-muted { opacity: 0.7; }\n.szh-warn { color: #ef6c00; font-weight: bold; }\n</style>\n<div class=\"szh\">\n  <div><span class=\"szh-dot\" ng-style=\"{'background-color': msg.payload.commColor}\"></span>\n       <b>Communication:</b>\n       <span class=\"szh-badge\" ng-style=\"{'background-color': msg.payload.commColor}\">{{msg.payload.comm || 'UNKNOWN'}}</span></div>\n  <div><span class=\"szh-dot\" ng-style=\"{'background-color': msg.payload.alarmColor}\"></span>\n       <b>Alarm:</b>\n       <span class=\"szh-badge\" ng-style=\"{'background-color': msg.payload.alarmColor}\">{{msg.payload.alarm || '–'}}</span></div>\n  <div>Gyro: <b>{{msg.payload.value}} deg/s</b> &nbsp;·&nbsp; last value {{msg.payload.lastSeen}}</div>\n  <div>Accel x / y / z: <b>{{msg.payload.accel}}</b> m/s²</div>\n  <div>Limit on sensor: <b>{{msg.payload.limit}} deg/s</b>\n       <span class=\"szh-warn\" ng-if=\"msg.payload.limitMismatch\">&nbsp;(not yet applied)</span></div>\n  <div class=\"szh-muted\">BLE RSSI {{msg.payload.rssi}} · MPU6050 {{msg.payload.sensorOk}} · reconnects {{msg.payload.reconnects}}</div>\n</div>",
+    "storeOutMessages": true,
+    "fwdInMessages": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 820,
+    "y": 160,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "szh_card_s2",
+    "type": "ui_template",
+    "z": "szh_flow",
+    "group": "szh_g_s2",
+    "name": "Card S2",
+    "order": 1,
+    "width": "6",
+    "height": "5",
+    "format": "<style>\n.szh { font-size: 15px; line-height: 1.75; width: 100%; }\n.szh-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%;\n           vertical-align: middle; margin-right: 6px; }\n.szh-badge { display: inline-block; padding: 1px 10px; border-radius: 10px;\n             color: #fff; font-weight: bold; }\n.szh-muted { opacity: 0.7; }\n.szh-warn { color: #ef6c00; font-weight: bold; }\n</style>\n<div class=\"szh\">\n  <div><span class=\"szh-dot\" ng-style=\"{'background-color': msg.payload.commColor}\"></span>\n       <b>Communication:</b>\n       <span class=\"szh-badge\" ng-style=\"{'background-color': msg.payload.commColor}\">{{msg.payload.comm || 'UNKNOWN'}}</span></div>\n  <div><span class=\"szh-dot\" ng-style=\"{'background-color': msg.payload.alarmColor}\"></span>\n       <b>Alarm:</b>\n       <span class=\"szh-badge\" ng-style=\"{'background-color': msg.payload.alarmColor}\">{{msg.payload.alarm || '–'}}</span></div>\n  <div>Gyro: <b>{{msg.payload.value}} deg/s</b> &nbsp;·&nbsp; last value {{msg.payload.lastSeen}}</div>\n  <div>Accel x / y / z: <b>{{msg.payload.accel}}</b> m/s²</div>\n  <div>Limit on sensor: <b>{{msg.payload.limit}} deg/s</b>\n       <span class=\"szh-warn\" ng-if=\"msg.payload.limitMismatch\">&nbsp;(not yet applied)</span></div>\n  <div class=\"szh-muted\">BLE RSSI {{msg.payload.rssi}} · MPU6050 {{msg.payload.sensorOk}} · reconnects {{msg.payload.reconnects}}</div>\n</div>",
+    "storeOutMessages": true,
+    "fwdInMessages": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 820,
+    "y": 220,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "szh_gyro_s1",
+    "type": "ui_chart",
+    "z": "szh_flow",
+    "name": "Gyro S1",
+    "group": "szh_g_s1",
+    "order": 2,
+    "width": "6",
+    "height": "4",
+    "label": "Gyro (deg/s) and limit",
+    "chartType": "line",
+    "legend": "true",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "waiting for data",
+    "dot": false,
+    "ymin": "0",
+    "ymax": "",
+    "removeOlder": "2",
+    "removeOlderPoints": "",
+    "removeOlderUnit": "60",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#1f77b4",
+      "#d62728",
+      "#2ca02c",
+      "#ff7f0e",
+      "#9467bd",
+      "#8c564b",
+      "#e377c2",
+      "#7f7f7f",
+      "#bcbd22"
+    ],
+    "outputs": 1,
+    "useDifferentColor": false,
+    "className": "",
+    "x": 820,
+    "y": 280,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "szh_gyro_s2",
+    "type": "ui_chart",
+    "z": "szh_flow",
+    "name": "Gyro S2",
+    "group": "szh_g_s2",
+    "order": 2,
+    "width": "6",
+    "height": "4",
+    "label": "Gyro (deg/s) and limit",
+    "chartType": "line",
+    "legend": "true",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "waiting for data",
+    "dot": false,
+    "ymin": "0",
+    "ymax": "",
+    "removeOlder": "2",
+    "removeOlderPoints": "",
+    "removeOlderUnit": "60",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#1f77b4",
+      "#d62728",
+      "#2ca02c",
+      "#ff7f0e",
+      "#9467bd",
+      "#8c564b",
+      "#e377c2",
+      "#7f7f7f",
+      "#bcbd22"
+    ],
+    "outputs": 1,
+    "useDifferentColor": false,
+    "className": "",
+    "x": 820,
+    "y": 340,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "szh_acc_s1",
+    "type": "ui_chart",
+    "z": "szh_flow",
+    "name": "Accel S1",
+    "group": "szh_g_s1",
+    "order": 3,
+    "width": "6",
+    "height": "4",
+    "label": "Acceleration (m/s²)",
+    "chartType": "line",
+    "legend": "true",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "waiting for data",
+    "dot": false,
+    "ymin": "",
+    "ymax": "",
+    "removeOlder": "2",
+    "removeOlderPoints": "",
+    "removeOlderUnit": "60",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#1f77b4",
+      "#d62728",
+      "#2ca02c",
+      "#ff7f0e",
+      "#9467bd",
+      "#8c564b",
+      "#e377c2",
+      "#7f7f7f",
+      "#bcbd22"
+    ],
+    "outputs": 1,
+    "useDifferentColor": false,
+    "className": "",
+    "x": 820,
+    "y": 400,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "szh_acc_s2",
+    "type": "ui_chart",
+    "z": "szh_flow",
+    "name": "Accel S2",
+    "group": "szh_g_s2",
+    "order": 3,
+    "width": "6",
+    "height": "4",
+    "label": "Acceleration (m/s²)",
+    "chartType": "line",
+    "legend": "true",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "waiting for data",
+    "dot": false,
+    "ymin": "",
+    "ymax": "",
+    "removeOlder": "2",
+    "removeOlderPoints": "",
+    "removeOlderUnit": "60",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#1f77b4",
+      "#d62728",
+      "#2ca02c",
+      "#ff7f0e",
+      "#9467bd",
+      "#8c564b",
+      "#e377c2",
+      "#7f7f7f",
+      "#bcbd22"
+    ],
+    "outputs": 1,
+    "useDifferentColor": false,
+    "className": "",
+    "x": 820,
+    "y": 460,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "szh_state",
+    "type": "function",
+    "z": "szh_flow",
+    "name": "State + timeouts",
+    "func": "// Central state of the dashboard.\n// Inputs:  MQTT messages  <prefix>/gw/status, <prefix>/gw/heartbeat,\n//                         <prefix>/sensor/<id>/{value,accel,alarm,status},\n//                         <prefix>/cmd/limit\n//          and a \"tick\" every 1 s (for the timeouts).\n// Outputs: 1 = gateway card, 2-3 = sensor cards, 4-5 = gyro charts,\n//          6-7 = accel charts.\n// The prefix is not checked here, so only the MQTT nodes contain it.\n\nconst SENSORS = ['s1', 's2'];\nconst N = SENSORS.length;\nconst GW_HB_TIMEOUT = 15000;   // 3 missed heartbeats (5 s each)\nconst STALE_MS = 6000;         // 3 missed value polls (2 s each)\nconst COLORS = { green: '#2e7d32', red: '#c62828', orange: '#ef6c00', grey: '#9e9e9e' };\n\nconst now = Date.now();\nlet st = context.get('st');\nif (!st) {\n    st = { start: now, gw: { status: null, lastHb: 0, hb: null }, setLimit: null, sensors: {} };\n    SENSORS.forEach(id => st.sensors[id] = { status: null, alarm: null, value: null, accel: null, lastValue: 0 });\n}\n\nconst out = new Array(1 + 3 * N).fill(null);\n\nfunction parseJson(s) { try { return JSON.parse(s); } catch (e) { return null; } }\nfunction fmt(v, d) { return (typeof v === 'number' && isFinite(v)) ? v.toFixed(d) : '–'; }\nfunction fmtUptime(sec) {\n    if (typeof sec !== 'number') return '–';\n    const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;\n    return [h, m, s].map(x => String(x).padStart(2, '0')).join(':');\n}\n\n// ---------- 1. Store the incoming message ----------\nif (msg.topic !== 'tick') {\n    const parts = String(msg.topic).split('/');   // [prefix, ...]\n    const p = String(msg.payload).trim();\n\n    if (parts[1] === 'gw' && parts[2] === 'status') {\n        st.gw.status = p;\n    } else if (parts[1] === 'gw' && parts[2] === 'heartbeat') {\n        st.gw.hb = parseJson(p);\n        st.gw.lastHb = now;\n    } else if (parts[1] === 'cmd' && parts[2] === 'limit') {\n        const v = parseFloat(p);\n        st.setLimit = isNaN(v) ? null : v;\n    } else if (parts[1] === 'sensor') {\n        const idx = SENSORS.indexOf(parts[2]);\n        if (idx < 0) return null;                  // unknown sensor id\n        const s = st.sensors[parts[2]];\n        const kind = parts[3];\n\n        if (kind === 'value') {\n            const v = parseFloat(p);\n            if (isNaN(v)) return null;\n            s.value = v;\n            s.lastValue = now;\n            const lim = (s.status && typeof s.status.limit === 'number') ? s.status.limit : st.setLimit;\n            const msgs = [{ topic: 'gyro', payload: v }];\n            if (typeof lim === 'number') msgs.push({ topic: 'limit', payload: lim });\n            out[1 + N + idx] = msgs;\n        } else if (kind === 'accel') {\n            const a = parseJson(p);\n            if (!a) return null;\n            s.accel = a;\n            out[1 + 2 * N + idx] = [\n                { topic: 'x', payload: a.x },\n                { topic: 'y', payload: a.y },\n                { topic: 'z', payload: a.z }\n            ];\n        } else if (kind === 'status') {\n            const j = parseJson(p);\n            if (j) s.status = j;\n        } else if (kind === 'alarm') {\n            s.alarm = (p === '1');\n        }\n    }\n}\ncontext.set('st', st);\n\n// ---------- 2. Gateway communication state ----------\nlet gwState, gwColor;\nconst hbFresh = st.gw.lastHb && (now - st.gw.lastHb <= GW_HB_TIMEOUT);\nif (st.gw.status === 'offline')                                  { gwState = 'OFFLINE';      gwColor = 'red'; }\nelse if (st.gw.status === 'online' && hbFresh)                   { gwState = 'ONLINE';       gwColor = 'green'; }\nelse if (st.gw.status === 'online' && !st.gw.lastHb &&\n         now - st.start <= GW_HB_TIMEOUT)                        { gwState = 'WAITING';      gwColor = 'grey'; }\nelse if (st.gw.status === 'online')                              { gwState = 'NO HEARTBEAT'; gwColor = 'orange'; }\nelse                                                             { gwState = 'UNKNOWN';      gwColor = 'grey'; }\nconst gwOk = gwState === 'ONLINE';\nconst hb = st.gw.hb || {};\n\nout[0] = { payload: {\n    state: gwState,\n    color: COLORS[gwColor],\n    lastHb: st.gw.lastHb ? Math.round((now - st.gw.lastHb) / 1000) + ' s ago' : '–',\n    wifiRssi: typeof hb.wifiRssi === 'number' ? hb.wifiRssi + ' dBm' : '–',\n    uptime: fmtUptime(hb.uptime),\n    online: typeof hb.online === 'number' ? hb.online : '–',\n    sensors: typeof hb.sensors === 'number' ? hb.sensors : N,\n    setLimit: fmt(st.setLimit, 1)\n} };\n\n// ---------- 3. Sensor cards ----------\nSENSORS.forEach((id, i) => {\n    const s = st.sensors[id];\n    const conn = s.status ? s.status.conn : null;\n    let comm, commColor;\n    if (!gwOk)                     { comm = 'UNKNOWN (gateway not online)'; commColor = 'grey'; }\n    else if (conn === 'online')    {\n        if (now - s.lastValue > STALE_MS) { comm = 'NO DATA'; commColor = 'orange'; }\n        else                              { comm = 'ONLINE';  commColor = 'green'; }\n    }\n    else if (conn === 'connecting') { comm = 'CONNECTING'; commColor = 'orange'; }\n    else if (conn === 'offline')    { comm = 'OFFLINE';    commColor = 'red'; }\n    else                            { comm = 'UNKNOWN';    commColor = 'grey'; }\n    const commOk = comm === 'ONLINE';\n\n    let alarm, alarmColor;\n    if (s.alarm === null) { alarm = '–';      alarmColor = 'grey'; }\n    else if (s.alarm)     { alarm = 'ALARM';  alarmColor = commOk ? 'red' : 'grey'; }\n    else                  { alarm = 'normal'; alarmColor = commOk ? 'green' : 'grey'; }\n    if (!commOk && s.alarm !== null) alarm += ' (last known)';\n\n    const stt = s.status || {};\n    const limOnSensor = (conn === 'online' && typeof stt.limit === 'number') ? stt.limit : null;\n    const a = s.accel;\n\n    out[1 + i] = { payload: {\n        name: 'Sensor ' + id.toUpperCase(),\n        comm: comm, commColor: COLORS[commColor],\n        alarm: alarm, alarmColor: COLORS[alarmColor],\n        value: fmt(s.value, 2),\n        accel: a ? fmt(a.x, 2) + ' / ' + fmt(a.y, 2) + ' / ' + fmt(a.z, 2) : '–',\n        limit: fmt(limOnSensor, 1),\n        limitMismatch: limOnSensor !== null && typeof st.setLimit === 'number' &&\n                       Math.abs(limOnSensor - st.setLimit) > 0.05,\n        rssi: (conn === 'online' && typeof stt.rssi === 'number') ? stt.rssi + ' dBm' : '–',\n        sensorOk: conn === 'online' ? (stt.sensorOk ? 'OK' : 'FAULT') : '–',\n        reconnects: typeof stt.reconnects === 'number' ? stt.reconnects : '–',\n        lastSeen: s.lastValue ? Math.round((now - s.lastValue) / 1000) + ' s ago' : '–'\n    } };\n});\n\nreturn out;\n",
+    "outputs": 7,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 520,
+    "y": 280,
+    "wires": [
+      [
+        "szh_gw_card"
+      ],
+      [
+        "szh_card_s1"
+      ],
+      [
+        "szh_card_s2"
+      ],
+      [
+        "szh_gyro_s1"
+      ],
+      [
+        "szh_gyro_s2"
+      ],
+      [
+        "szh_acc_s1"
+      ],
+      [
+        "szh_acc_s2"
+      ]
+    ],
+    "outputLabels": [
+      "gateway card",
+      "card S1",
+      "card S2",
+      "gyro S1",
+      "gyro S2",
+      "accel S1",
+      "accel S2"
+    ]
+  },
+  {
+    "id": "szh_in_gw",
+    "type": "mqtt in",
+    "z": "szh_flow",
+    "name": "",
+    "topic": "szh/gw/#",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "szh_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 190,
+    "y": 220,
+    "wires": [
+      [
+        "szh_state"
+      ]
+    ]
+  },
+  {
+    "id": "szh_in_sensor",
+    "type": "mqtt in",
+    "z": "szh_flow",
+    "name": "",
+    "topic": "szh/sensor/+/+",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "szh_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 190,
+    "y": 280,
+    "wires": [
+      [
+        "szh_state"
+      ]
+    ]
+  },
+  {
+    "id": "szh_in_limit",
+    "type": "mqtt in",
+    "z": "szh_flow",
+    "name": "",
+    "topic": "szh/cmd/limit",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "szh_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 190,
+    "y": 340,
+    "wires": [
+      [
+        "szh_state"
+      ]
+    ]
+  },
+  {
+    "id": "szh_tick",
+    "type": "inject",
+    "z": "szh_flow",
+    "name": "tick every 1 s",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "1",
+    "topic": "tick",
+    "x": 200,
+    "y": 400,
+    "wires": [
+      [
+        "szh_state"
+      ]
+    ]
+  },
+  {
+    "id": "szh_out_limit",
+    "type": "mqtt out",
+    "z": "szh_flow",
+    "name": "",
+    "topic": "szh/cmd/limit",
+    "qos": "1",
+    "retain": "true",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "szh_broker",
+    "x": 820,
+    "y": 560,
+    "wires": []
+  },
+  {
+    "id": "szh_toast",
+    "type": "ui_toast",
+    "z": "szh_flow",
+    "position": "top right",
+    "displayTime": "3",
+    "highlight": "",
+    "sendall": true,
+    "outputs": 0,
+    "ok": "OK",
+    "cancel": "",
+    "raw": false,
+    "className": "",
+    "topic": "",
+    "name": "Notification",
+    "x": 820,
+    "y": 620,
+    "wires": []
+  },
+  {
+    "id": "szh_limit_fn",
+    "type": "function",
+    "z": "szh_flow",
+    "name": "Validate limit",
+    "func": "// Validates the limit from the form and publishes it (retained).\n// Output 1 -> MQTT <prefix>/cmd/limit, output 2 -> toast notification.\nconst v = Number(msg.payload && msg.payload.limit);\nif (!Number.isFinite(v) || v < 0 || v > 1000) {\n    return [null, { topic: 'Alarm limit', payload: 'Invalid limit. Use 0 to 1000 deg/s.' }];\n}\nreturn [\n    { payload: v.toFixed(1) },\n    { topic: 'Alarm limit', payload: 'Limit set to ' + v.toFixed(1) + ' deg/s for all sensors.' }\n];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 520,
+    "y": 580,
+    "wires": [
+      [
+        "szh_out_limit"
+      ],
+      [
+        "szh_toast"
+      ]
+    ],
+    "outputLabels": [
+      "MQTT",
+      "toast"
+    ]
+  },
+  {
+    "id": "szh_limit_form",
+    "type": "ui_form",
+    "z": "szh_flow",
+    "name": "Limit form",
+    "label": "",
+    "group": "szh_g_limit",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "options": [
+      {
+        "label": "Alarm limit (deg/s, 0-1000)",
+        "value": "limit",
+        "type": "number",
+        "required": true,
+        "rows": null
+      }
+    ],
+    "formValue": {
+      "limit": ""
+    },
+    "payload": "",
+    "submit": "Set for all sensors",
+    "cancel": "",
+    "topic": "topic",
+    "topicType": "msg",
+    "splitLayout": "",
+    "className": "",
+    "x": 200,
+    "y": 580,
+    "wires": [
+      [
+        "szh_limit_fn"
+      ]
+    ]
+  },
+  {
+    "id": "szh_comment",
+    "type": "comment",
+    "z": "szh_flow",
+    "name": "Topic prefix: szh  (change it in the 4 MQTT nodes)",
+    "info": "The MQTT in/out nodes use the topic prefix. The function nodes do not depend on it.\nGateway status: LWT (gw/status) + heartbeat watchdog (15 s).\nSensor status: status.conn from the gateway + value timeout (6 s).",
+    "x": 250,
+    "y": 140,
+    "wires": []
+  }
+]
