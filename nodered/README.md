@@ -76,7 +76,7 @@ http in GET /szh ─► template (HTML page) ─► http response
 
 ![Dashboard (test run with a simulated gateway)](dashboard.png)
 
-*The screenshot is from a test run with simulated gateway data. Sensor S2 is offline in this test.*
+*The screenshot is from a test run with simulated gateway data.*
 
 ## What the dashboard shows
 
@@ -84,7 +84,8 @@ http in GET /szh ─► template (HTML page) ─► http response
 |---|---|
 | **Gateway** | Communication state of the gateway, last heartbeat, Wi-Fi RSSI, uptime, number of sensors online, the shared limit |
 | **Alarm limit** | One form. It sets the limit for **all** sensors. |
-| **Sensor S1 / S2** | Communication state, alarm state, gyro value, accelerometer x/y/z, limit on the sensor, BLE RSSI, MPU6050 state, reconnect count, gyro chart with the limit line, accelerometer chart (x, y, z) |
+| **Sensor S1 / S2** | Communication state, alarm state, gyro value, accelerometer x/y/z, limit on the sensor, BLE RSSI, MPU6050 state, reconnect count |
+| **Charts** | **Sensor S1:** gyro chart with the limit line. **Sensor S2:** accelerometer chart (x, y, z). The alarm of both sensors uses the gyro value. |
 
 ### Status colours
 
@@ -181,8 +182,8 @@ Power on the gateway and the sensors first.
 MQTT in  <prefix>/gw/#            ─┐
 MQTT in  <prefix>/sensor/+/+      ─┼─► function "State + timeouts" ─► gateway card
 MQTT in  <prefix>/cmd/limit       ─┤                                ─► sensor cards (S1, S2)
-inject   "tick every 1 s"         ─┘                                ─► gyro charts  (value + limit)
-                                                                    ─► accel charts (x, y, z)
+inject   "tick every 1 s"         ─┘                                ─► S1 chart: gyro (value + limit)
+                                                                    ─► S2 chart: accel (x, y, z)
 
 ui_form "Alarm limit" ─► function "Validate limit" ─► MQTT out <prefix>/cmd/limit (QoS 1, retained)
                                                    └► notification
@@ -191,9 +192,10 @@ ui_form "Alarm limit" ─► function "Validate limit" ─► MQTT out <prefix>/
 - The **State + timeouts** function keeps the last state of the gateway and of each sensor in its context.
 - The 1 s tick does the timeout checks: 15 s for the gateway heartbeat and 6 s for the sensor values.
 - The function ignores the first part of the topic, so you change the prefix only in the MQTT nodes.
+- To change which chart a sensor shows, edit `CHART` in the function, for example `{ s1: 'accel', s2: 'gyro' }`. Then change the label of the chart node to match.
 - To add a third sensor:
-  1. Add `'s3'` to `SENSORS` in the function.
-  2. Increase the number of outputs to 10. The output order is: gateway card, cards, gyro charts, accel charts.
-  3. Copy a sensor group with its card and its charts.
+  1. Add `'s3'` to `SENSORS` in the function, and add `s3: 'gyro'` or `s3: 'accel'` to `CHART`.
+  2. Increase the number of outputs to 7. The output order is: gateway card, cards (S1, S2, S3), charts (S1, S2, S3).
+  3. Copy a sensor group with its card and its chart.
   4. Connect the new outputs.
   5. In the gateway, set `MAX_SENSORS` to 3.
