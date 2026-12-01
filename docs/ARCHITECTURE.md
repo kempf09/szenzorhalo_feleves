@@ -171,12 +171,17 @@ broker is shared). `<id>` = `s1`, `s2`, ...
 
 | Topic | Direction | QoS / retain | Payload | Notes |
 |-------|-----------|--------------|---------|-------|
-| `szh/gw/status` | GW → NR | 1 / **retained** | `online` / `offline` | `offline` is the **LWT** (last will). Published as `online` right after connect. |
-| `szh/gw/heartbeat` | GW → NR | 0 / no | `{"uptime":123,"wifiRssi":-58,"sensors":2,"online":2}` | Every 5 s. The keep-alive signal. |
-| `szh/sensor/<id>/value` | GW → NR | 0 / no | `23.45` | Plain number, goes straight into the chart |
-| `szh/sensor/<id>/alarm` | GW → NR | 1 / **retained** | `1` / `0` | On change (from BLE notify) and after (re)sync |
-| `szh/sensor/<id>/status` | GW → NR | 1 / **retained** | `{"conn":"online","rssi":-67,"limit":100.0,"reconnects":1,"sensorOk":true}` | On change and every 10 s. `conn` ∈ `online`/`offline`/`connecting` |
+| `szh/gw/status` | GW → NR | 0 (LWT: 1) / **retained** | `online` / `offline` | `offline` is the **LWT** (last will). Published as `online` right after connect. |
+| `szh/gw/heartbeat` | GW → NR | 0 / no | `{"uptime":123,"wifiRssi":-58,"sensors":2,"online":2,"limit":100.0}` | Every 5 s. The keep-alive signal. |
+| `szh/sensor/<id>/value` | GW → NR | 0 / no | `37.42` | Plain number, goes straight into the chart |
+| `szh/sensor/<id>/alarm` | GW → NR | 0 / **retained** | `1` / `0` | On change (from BLE notify) and after (re)sync |
+| `szh/sensor/<id>/status` | GW → NR | 0 / **retained** | `{"conn":"online","rssi":-67,"limit":100.0,"reconnects":1,"sensorOk":true,"sensorUptime":812,"errCount":0}` | On change and every 10 s. Offline: `{"conn":"offline","reconnects":1}`. `conn` ∈ `online`/`offline`/`connecting` |
 | `szh/cmd/limit` | NR → GW | 1 / **retained** | `120.0` | Shared limit for all sensors (deg/s) |
+
+PubSubClient can only **publish** at QoS 0 (it subscribes at QoS 1, and the
+LWT is QoS 1). On the lab LAN that is fine, and retained messages still give
+Node-RED the latest state after a reconnect. The gateway also republishes every
+sensor's status and alarm each time it reconnects to MQTT.
 
 Node-RED subscriptions use the wildcards from class:
 `szh/sensor/+/value`, `szh/sensor/+/alarm`, `szh/sensor/+/status`, `szh/gw/#`.
