@@ -5,6 +5,7 @@
 //   limit  (READ, WRITE)   alarm limit, deg/s, e.g. "100.0" (stored in NVS)
 //   alarm  (READ, NOTIFY)  "1" = alarm, "0" = cleared; notified on change
 //   status (READ)          "<uptime_s>,<sensor_ok>,<err_count>"
+//   accel  (READ)          acceleration x;y;z in m/s^2, e.g. "0.12;-0.05;9.81"
 //
 // See docs/ARCHITECTURE.md, section 2.
 
@@ -29,6 +30,7 @@ BLECharacteristic *chValue;
 BLECharacteristic *chLimit;
 BLECharacteristic *chAlarm;
 BLECharacteristic *chStatus;
+BLECharacteristic *chAccel;
 
 volatile bool clientConnected = false;
 volatile bool limitChanged = false;   // set in BLE callback, handled in loop()
@@ -46,6 +48,7 @@ float samples[AVG_SAMPLES];
 int sampleIdx = 0;
 int sampleCount = 0;
 float currentValue = 0.0f;
+float accX = 0.0f, accY = 0.0f, accZ = 0.0f;  // m/s^2, latest sample
 
 // ---------- Helpers ----------
 void setText(BLECharacteristic *ch, const char *text) {
@@ -111,10 +114,14 @@ bool initMpu() {
   return true;
 }
 
-// Reads the gyro and returns the angular rate magnitude in deg/s.
-bool readGyro(float &magDeg) {
+// Reads the MPU6050: returns the angular rate magnitude in deg/s and
+// stores the acceleration (m/s^2) in accX / accY / accZ.
+bool readMpu(float &magDeg) {
   sensors_event_t a, g, temp;
   if (!mpu.getEvent(&a, &g, &temp)) return false;
+  accX = a.acceleration.x;
+  accY = a.acceleration.y;
+  accZ = a.acceleration.z;
   const float RAD2DEG = 57.29578f;
   float gx = g.gyro.x * RAD2DEG;
   float gy = g.gyro.y * RAD2DEG;
@@ -180,12 +187,15 @@ void setupBle() {
   chAlarm->addDescriptor(new BLE2902());  // lets the gateway enable notify
   chStatus = svc->createCharacteristic(CHAR_STATUS_UUID,
                                        BLECharacteristic::PROPERTY_READ);
+  chAccel = svc->createCharacteristic(CHAR_ACCEL_UUID,
+                                      BLECharacteristic::PROPERTY_READ);
 
   chLimit->setCallbacks(new LimitCallbacks());
 
   setFloat(chValue, 0.0f, 2);
   setFloat(chLimit, limitValue, 1);
   setText(chAlarm, "0");
+  setText(chAccel, "0.00;0.00;0.00");
   updateStatus();
 
   svc->start();
@@ -238,7 +248,7 @@ void loop() {
   if (sensorOk && now - lastSample >= SAMPLE_MS) {
     lastSample = now;
     float mag;
-    if (readGyro(mag)) {
+    if (readMpu(mag)) {
       samples[sampleIdx] = mag;
       sampleIdx = (sampleIdx + 1) % AVG_SAMPLES;
       if (sampleCount < AVG_SAMPLES) sampleCount++;
@@ -248,6 +258,10 @@ void loop() {
       currentValue = sum / sampleCount;
 
       setFloat(chValue, currentValue, 2);  // the gateway pulls this
+
+      char acc[48];
+      snprintf(acc, sizeof(acc), "%.2f;%.2f;%.2f", accX, accY, accZ);
+      setText(chAccel, acc);
       evaluateAlarm();
     } else {
       errCount++;
@@ -260,8 +274,10 @@ void loop() {
   if (now - lastStatus >= 1000) {
     lastStatus = now;
     updateStatus();
-    Serial.printf("value %.2f deg/s | limit %.1f | alarm %d | conn %d\n",
-                  currentValue, limitValue, alarmActive, clientConnected);
+    Serial.printf("gyro %.2f deg/s | acc %.2f;%.2f;%.2f m/s2 | limit %.1f | "
+                  "alarm %d | conn %d\n",
+                  currentValue, accX, accY, accZ, limitValue, alarmActive,
+                  clientConnected);
   }
 
   delay(5);

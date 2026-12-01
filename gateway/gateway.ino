@@ -1,7 +1,7 @@
 // Gateway: ESP32, BLE central <-> Wi-Fi MQTT client.
 //
 //  - finds sensors by BLE service UUID, name "SZH-S<n>" -> MQTT id "s<n>"
-//  - polls each sensor's value (pull) and forwards alarm notifications (push)
+//  - polls each sensor's value + acceleration (pull), forwards alarms (push)
 //  - writes the shared alarm limit (from MQTT) to every connected sensor
 //  - reports gateway health (LWT + heartbeat) and per-sensor status
 //
@@ -28,6 +28,7 @@ struct Slot {
   SlotState state;
   BLEClient *client;
   BLERemoteCharacteristic *chValue, *chLimit, *chAlarm, *chStatus;
+  BLERemoteCharacteristic *chAccel;  // optional (older sensor firmware has none)
 
   volatile bool disconnected;  // set by BLE disconnect callback
   volatile bool queued;        // a found advertisement is waiting in foundQueue
@@ -125,6 +126,16 @@ void publishSensorStatus(Slot &s, const char *conn) {
   }
   publish(sensorTopic(s, "status"), buf, true);
   s.lastStatusPub = millis();
+}
+
+// accel characteristic: "x;y;z" (m/s^2) -> {"x":..,"y":..,"z":..}
+void publishAccel(Slot &s) {
+  String raw = s.chAccel->readValue();
+  float x, y, z;
+  if (sscanf(raw.c_str(), "%f;%f;%f", &x, &y, &z) != 3) return;
+  char buf[80];
+  snprintf(buf, sizeof(buf), "{\"x\":%.2f,\"y\":%.2f,\"z\":%.2f}", x, y, z);
+  publish(sensorTopic(s, "accel"), buf, false);
 }
 
 void publishAlarm(Slot &s) {
@@ -259,7 +270,7 @@ void readSensorStatus(Slot &s) {
 void markLost(Slot &s, const char *why) {
   Serial.printf("[S%d] lost (%s)\n", s.id, why);
   s.state = S_SEARCHING;
-  s.chValue = s.chLimit = s.chAlarm = s.chStatus = nullptr;
+  s.chValue = s.chLimit = s.chAlarm = s.chStatus = s.chAccel = nullptr;
   s.nextAttempt = millis() + s.backoff;
   publishSensorStatus(s, "offline");
   // The client object is deleted right before the next connect attempt.
@@ -269,7 +280,7 @@ void connectFailed(Slot &s, const char *why) {
   Serial.printf("[S%d] connect failed: %s (retry in %lu ms)\n", s.id, why,
                 s.backoff);
   if (s.client && s.client->isConnected()) s.client->disconnect();
-  s.chValue = s.chLimit = s.chAlarm = s.chStatus = nullptr;
+  s.chValue = s.chLimit = s.chAlarm = s.chStatus = s.chAccel = nullptr;
   s.nextAttempt = millis() + s.backoff;
   s.backoff = min(s.backoff * 2, (unsigned long)BACKOFF_MAX_MS);
   publishSensorStatus(s, "offline");
@@ -305,6 +316,7 @@ void connectSlot(Slot &s, const FoundDevice &f) {
   s.chLimit = svc->getCharacteristic(CHAR_LIMIT_UUID);
   s.chAlarm = svc->getCharacteristic(CHAR_ALARM_UUID);
   s.chStatus = svc->getCharacteristic(CHAR_STATUS_UUID);
+  s.chAccel = svc->getCharacteristic(CHAR_ACCEL_UUID);  // may be nullptr
   if (!s.chValue || !s.chLimit || !s.chAlarm || !s.chStatus) {
     connectFailed(s, "characteristic missing");
     return;
@@ -345,6 +357,7 @@ void serviceSlot(Slot &s, unsigned long now) {
     if (parseFloatStrict(s.chValue->readValue(), v)) {
       s.failCount = 0;
       publish(sensorTopic(s, "value"), String(v, 2), false);
+      if (s.chAccel) publishAccel(s);
     } else if (++s.failCount >= MAX_READ_FAILS) {
       s.client->disconnect();
       markLost(s, "read failures");

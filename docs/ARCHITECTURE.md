@@ -71,6 +71,7 @@ Service UUID: `9563fa27-a607-41b8-9479-1e1d11edebaa`
 | `limit` | `9636aad5-e4eb-474a-a124-7d807a0ebb1a` | READ, WRITE | ASCII float, e.g. `"100.0"` | Alarm limit in deg/s (valid 0–1000, default 100). Stored in NVS (`Preferences`) so it survives a reboot. Invalid writes are ignored. |
 | `alarm` | `9f0a0e33-1c38-4414-b519-0dc36b7d6700` | READ, NOTIFY (+ BLE2902) | `"1"` = alarm, `"0"` = cleared | **Pushed** on every state change. |
 | `status` | `28a42d89-02fc-4b0f-815c-07c5694bc2a7` | READ | ASCII `"<uptime_s>,<sensor_ok>,<err_count>"` | Sensor self-diagnostics |
+| `accel` | `079d536c-374d-41e1-bcf4-199253a0defe` | READ | ASCII `"x;y;z"` in m/s², e.g. `"0.12;-0.05;9.81"` | Latest acceleration sample. Display only: no alarm on it. The gateway pulls it together with `value`. |
 
 ASCII payloads cost a few bytes but are easy to check with LightBlue or BLE
 Scanner, the same way we tested in class.
@@ -174,6 +175,7 @@ broker is shared). `<id>` = `s1`, `s2`, ...
 | `szh/gw/status` | GW → NR | 0 (LWT: 1) / **retained** | `online` / `offline` | `offline` is the **LWT** (last will). Published as `online` right after connect. |
 | `szh/gw/heartbeat` | GW → NR | 0 / no | `{"uptime":123,"wifiRssi":-58,"sensors":2,"online":2,"limit":100.0}` | Every 5 s. The keep-alive signal. |
 | `szh/sensor/<id>/value` | GW → NR | 0 / no | `37.42` | Plain number, goes straight into the chart |
+| `szh/sensor/<id>/accel` | GW → NR | 0 / no | `{"x":0.12,"y":-0.05,"z":9.81}` | m/s², every poll (2 s). Skipped if the sensor has no `accel` characteristic |
 | `szh/sensor/<id>/alarm` | GW → NR | 0 / **retained** | `1` / `0` | On change (from BLE notify) and after (re)sync |
 | `szh/sensor/<id>/status` | GW → NR | 0 / **retained** | `{"conn":"online","rssi":-67,"limit":100.0,"reconnects":1,"sensorOk":true,"sensorUptime":812,"errCount":0}` | On change and every 10 s. Offline: `{"conn":"offline","reconnects":1}`. `conn` ∈ `online`/`offline`/`connecting` |
 | `szh/cmd/limit` | NR → GW | 1 / **retained** | `120.0` | Shared limit for all sensors (deg/s) |

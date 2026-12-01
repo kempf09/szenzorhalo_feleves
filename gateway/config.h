@@ -24,6 +24,7 @@
 #define CHAR_LIMIT_UUID  "9636aad5-e4eb-474a-a124-7d807a0ebb1a"  // READ, WRITE
 #define CHAR_ALARM_UUID  "9f0a0e33-1c38-4414-b519-0dc36b7d6700"  // READ, NOTIFY
 #define CHAR_STATUS_UUID "28a42d89-02fc-4b0f-815c-07c5694bc2a7"  // READ
+#define CHAR_ACCEL_UUID  "079d536c-374d-41e1-bcf4-199253a0defe"  // READ (optional)
 
 // ---------- Limit ----------
 #define DEFAULT_LIMIT  100.0f   // deg/s, used until Node-RED sends one
