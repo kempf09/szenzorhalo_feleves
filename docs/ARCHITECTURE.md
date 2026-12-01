@@ -46,14 +46,17 @@ sensor still detects alarms correctly with the last limit it received.
 
 ### 2.1 Measurement source
 
-Any of these works. The choice only touches `readSensor()`:
+**MPU6050 gyroscope** (I²C, SDA = GPIO21, SCL = GPIO22). The accelerometer and
+GPS from the earlier project are not used.
 
-- **Potentiometer on an ADC pin**, scaled to e.g. 0–50 °C. Recommended for the
-  demo because you can cross the limit by hand.
-- DS18B20 / DHT22, if available.
-- Simulated value (slow sine + noise), used when no hardware is attached.
-
-Sampling: every 500 ms, with a moving average over the last 4 samples.
+- Measured value = **angular rate magnitude** in deg/s:
+  `sqrt(gx² + gy² + gz²)`. One number per sensor, so it charts and compares
+  against a single limit easily.
+- Gyro range ±500 °/s, digital low-pass filter 5 Hz.
+- Sampling every 100 ms, with a moving average over 5 samples (0.5 s window).
+- If the MPU6050 is missing or a read fails, BLE keeps running, `sensor_ok`
+  goes to 0 in `status`, and the sensor retries init every 2 s.
+- Demo: rotate the board quickly to cross the limit.
 
 ### 2.2 GATT layout
 
@@ -64,8 +67,8 @@ Service UUID: `9563fa27-a607-41b8-9479-1e1d11edebaa`
 
 | Characteristic | UUID | Props | Format | Meaning |
 |----------------|------|-------|--------|---------|
-| `value` | `b9ed606e-f854-4538-903a-34838e58a157` | READ | ASCII float, e.g. `"23.45"` | Current measured value. The gateway **pulls** this. |
-| `limit` | `9636aad5-e4eb-474a-a124-7d807a0ebb1a` | READ, WRITE | ASCII float, e.g. `"30.0"` | Alarm limit. Stored in NVS (`Preferences`) so it survives a reboot. |
+| `value` | `b9ed606e-f854-4538-903a-34838e58a157` | READ | ASCII float, e.g. `"37.42"` | Current angular rate magnitude (deg/s). The gateway **pulls** this. |
+| `limit` | `9636aad5-e4eb-474a-a124-7d807a0ebb1a` | READ, WRITE | ASCII float, e.g. `"100.0"` | Alarm limit in deg/s (valid 0–1000, default 100). Stored in NVS (`Preferences`) so it survives a reboot. Invalid writes are ignored. |
 | `alarm` | `9f0a0e33-1c38-4414-b519-0dc36b7d6700` | READ, NOTIFY (+ BLE2902) | `"1"` = alarm, `"0"` = cleared | **Pushed** on every state change. |
 | `status` | `28a42d89-02fc-4b0f-815c-07c5694bc2a7` | READ | ASCII `"<uptime_s>,<sensor_ok>,<err_count>"` | Sensor self-diagnostics |
 
@@ -81,7 +84,7 @@ stateDiagram-v2
     ALARM --> NORMAL: value < limit - HYST<br/>notify "0" (acknowledgement)
 ```
 
-- `HYST` = 0.5 (configurable) so the alarm does not flicker around the limit.
+- `HYST` = 10 deg/s (configurable) so the alarm does not flicker around the limit.
 - The state is re-evaluated after every sample **and** right after a new limit
   is written, so changing the limit can trigger or clear an alarm on the spot.
 - Notify is sent only on transitions. The current state can always be read.
@@ -151,7 +154,7 @@ date automatically.
 
 ### 3.4 Limit propagation
 
-1. Node-RED publishes `szh/cmd/limit` = `"30.5"` (**retained**).
+1. Node-RED publishes `szh/cmd/limit` = `"120.0"` (**retained**).
 2. The gateway receives it (it also gets the retained value right after it
    subscribes, so it learns the limit after its own reboot), stores it in RAM
    and NVS, and writes it to **every ONLINE sensor**.
@@ -172,8 +175,8 @@ broker is shared). `<id>` = `s1`, `s2`, ...
 | `szh/gw/heartbeat` | GW → NR | 0 / no | `{"uptime":123,"wifiRssi":-58,"sensors":2,"online":2}` | Every 5 s. The keep-alive signal. |
 | `szh/sensor/<id>/value` | GW → NR | 0 / no | `23.45` | Plain number, goes straight into the chart |
 | `szh/sensor/<id>/alarm` | GW → NR | 1 / **retained** | `1` / `0` | On change (from BLE notify) and after (re)sync |
-| `szh/sensor/<id>/status` | GW → NR | 1 / **retained** | `{"conn":"online","rssi":-67,"limit":30.0,"reconnects":1,"sensorOk":true}` | On change and every 10 s. `conn` ∈ `online`/`offline`/`connecting` |
-| `szh/cmd/limit` | NR → GW | 1 / **retained** | `30.5` | Shared limit for all sensors |
+| `szh/sensor/<id>/status` | GW → NR | 1 / **retained** | `{"conn":"online","rssi":-67,"limit":100.0,"reconnects":1,"sensorOk":true}` | On change and every 10 s. `conn` ∈ `online`/`offline`/`connecting` |
+| `szh/cmd/limit` | NR → GW | 1 / **retained** | `120.0` | Shared limit for all sensors (deg/s) |
 
 Node-RED subscriptions use the wildcards from class:
 `szh/sensor/+/value`, `szh/sensor/+/alarm`, `szh/sensor/+/status`, `szh/gw/#`.
@@ -193,11 +196,11 @@ unique on the broker, otherwise two clients kick each other off),
 │ ● GW: ONLINE        last heartbeat 2 s  │
 │ Wi-Fi RSSI -58 dBm   uptime 01:23:45    │
 ├──────────── Alarm limit ────────────────┤
-│ [ 30.0 ]  [Set]     (applies to all)    │
+│ [ 100.0 ] [Set]     (applies to all)    │
 ├──── Sensor S1 ───────┬──── Sensor S2 ───┤
 │ ● comm: ONLINE       │ ● comm: OFFLINE  │
 │ ● ALARM              │ ○ normal         │
-│ limit on sensor 30.0 │ limit on sensor –│
+│ limit on sens. 100.0 │ limit on sensor –│
 │ ┌ chart ──────────┐  │ ┌ chart ──────┐  │
 │ │ value + limit   │  │ │             │  │
 │ └─────────────────┘  │ └─────────────┘  │
@@ -237,8 +240,8 @@ alive but stuck.
 
 | Parameter | Value | Where |
 |-----------|-------|-------|
-| Sensor sample period | 500 ms | sensor |
-| Alarm hysteresis | 0.5 | sensor |
+| Sensor sample period | 100 ms, 5-sample average | sensor |
+| Alarm hysteresis | 10 deg/s | sensor |
 | Value poll period (`POLL_MS`) | 2 s | gateway |
 | Heartbeat period | 5 s | gateway |
 | Sensor status republish | 10 s + on change | gateway |
@@ -270,7 +273,7 @@ docs/
   ARCHITECTURE.md        ← this file
 sensor/
   sensor.ino             BLE GATT server, measurement, alarm logic
-  config.h               sensor ID, pins, UUIDs, hysteresis
+  config.h               sensor ID, pins, UUIDs, limit/hysteresis
 gateway/
   gateway.ino            Wi-Fi + MQTT + BLE central
   config.h               SSID, broker, topic prefix, timings, UUIDs
@@ -292,7 +295,6 @@ nodered/
 
 ## 10. Open decisions
 
-- Measurement source: potentiometer, real temperature sensor, or simulated.
 - Team size: 1–2 (a single sensor is enough) or 3 (multiple sensors required).
   The design supports both. Only `MAX_SENSORS` changes.
 - Topic prefix: must be unique on the shared lab broker.
